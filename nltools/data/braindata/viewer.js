@@ -7,7 +7,7 @@
 // build is a classic script that sets a `niivue` global, hence the script tag;
 // the shared promise loads it once per page.
 const NIIVUE_URL =
-  "https://cdn.jsdelivr.net/npm/@niivue/niivue@1.0.0-rc.377/dist/standalone/niivue.webgl2.iife.js";
+  "https://cdn.jsdelivr.net/npm/@niivue/niivue@1.0.0-rc.378/dist/standalone/niivue.webgl2.iife.js";
 
 globalThis.__nltoolsNiivue ??= new Promise((resolve, reject) => {
   const script = document.createElement("script");
