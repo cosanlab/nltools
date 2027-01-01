@@ -3,11 +3,9 @@
 // (the contrast with ipyniivue, see cosanlab/nltools#455), so the widget works
 // identically in Jupyter and `marimo edit`.
 //
-// niivue itself is pulled from a CDN at render time. The pin keeps the API
-// stable; the single-file build bundles niivue's own dependencies, so the pin
-// covers those too. It is a classic script that sets a `niivue` global, so it is
-// loaded with a script tag. The shared promise loads it once per page, and keeps
-// our version if something else replaces that global.
+// niivue comes from a CDN at render time, pinned to keep the API stable. The
+// build is a classic script that sets a `niivue` global, hence the script tag;
+// the shared promise loads it once per page.
 const NIIVUE_URL =
   "https://cdn.jsdelivr.net/npm/@niivue/niivue@1.0.0-rc.377/dist/standalone/niivue.webgl2.iife.js";
 
@@ -15,7 +13,10 @@ globalThis.__nltoolsNiivue ??= new Promise((resolve, reject) => {
   const script = document.createElement("script");
   script.src = NIIVUE_URL;
   script.onload = () => resolve(globalThis.niivue);
-  script.onerror = () => reject(new Error(`Could not load ${NIIVUE_URL}`));
+  script.onerror = () => {
+    globalThis.__nltoolsNiivue = undefined; // so the next render retries
+    reject(new Error(`Could not load ${NIIVUE_URL}`));
+  };
   document.head.append(script);
 });
 const { default: NiiVue, SLICE_TYPE } = await globalThis.__nltoolsNiivue;
@@ -169,7 +170,7 @@ export default {
           calMaxNeg: orNaN(model.get("cal_max_neg")),
           // On a shared grid niivue blends colors, not values, which would rim
           // negative blobs with the positive colormap.
-          isNearestInterpolation: bg ? undefined : true,
+          isNearestInterpolation: !bg,
           isColorbarVisible: true,
         });
       }
@@ -261,7 +262,7 @@ export default {
       const target = e.composedPath()[0];
       if (
         !delta || !(vol?.nFrame4D > 1) || !isPointerOver ||
-        e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+        e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
         target.isContentEditable || target.matches?.("input, textarea, select")
       ) return;
       e.preventDefault();
@@ -289,14 +290,18 @@ export default {
     model.on("change:cal_min", onCalMin);
     model.on("change:cal_max", onCalMax);
 
-    // A right-drag windows the first volume. When that is the blank one, pass
-    // the window on to the stat map, which has the same voxels.
+    // A right-drag windows the first volume, from its own voxels. When that is
+    // the blank one, pass the window on to the stat map, and keep its voxels on
+    // the stat map's frame.
+    nv.addEventListener("frameChange", ({ detail: { volume, frame } }) => {
+      const blank = nv.volumes[0];
+      if (blank.name !== BLANK_NAME) return;
+      const { img, nVox3D } = volume;
+      blank.img = img.subarray(frame * nVox3D, (frame + 1) * nVox3D);
+    });
     nv.addEventListener("volumeUpdated", ({ detail }) => {
-      const { calMin, calMax } = detail.changes;
-      if (
-        detail.volumeIndex !== 0 || detail.volume.name !== BLANK_NAME ||
-        calMin === undefined || calMin === BLANK_WINDOW.calMin
-      ) return;
+      const { name, calMin, calMax } = detail.volume;
+      if (name !== BLANK_NAME || calMin > 1e36) return;
       nv.setVolume(0, BLANK_WINDOW);
       const [lo, hi] = [Math.abs(calMin), Math.abs(calMax)].sort((a, b) => a - b);
       model.set("cal_min", clampFloor(calMin * calMax > 0 ? lo : 0));

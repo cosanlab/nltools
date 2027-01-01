@@ -4,7 +4,7 @@ Headless: we assert only Python-set widget *traits* — which volume byte
 buffers are populated (``bg_bytes`` / ``statmap_bytes`` / ``atlas_bytes``), the
 stat-map display params (``statmap`` dict + ``cal_min`` / ``cal_max``),
 ``slice_type``, ``colorbar``, ``atlas_outline``, ``atlas_lut``, and the
-``slider_bounds``. Frontend-derived behavior (the WebGL render, hover labels,
+``slider_bounds``. Frontend-derived behavior (the WebGL render, atlas legend,
 4D scrubbing, right-drag windowing) lives in ``viewer.js`` and is exercised by
 the browser smoke test, not here.
 

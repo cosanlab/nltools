@@ -342,9 +342,9 @@ def _(mean_map):
 def _(mo):
     mo.md(r"""
     `iplot` returns an interactive [niivue](https://niivue.com) viewer: a WebGL
-    `anywidget` with a threshold slider above the volume. Drag the slider (or
-    right-drag the image) to window the map, scroll through slices, scrub 4D
-    frames, render in 3D, and overlay an atlas with hover-to-label.
+    `anywidget` with a threshold slider above the volume. Drag the slider to
+    window the map, scroll through slices, step through 4D frames with the arrow
+    keys, render in 3D, and overlay an atlas with a legend of its region names.
     `controls=False` hides the slider, `colorbar=False` the colorbar. It needs a
     live kernel, so this static page shows a placeholder instead:
     """)

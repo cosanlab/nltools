@@ -2,7 +2,7 @@
 
 `_build_viewer` returns a `_NiivueViewer` — a WebGL brain viewer with live
 windowing, slice scrolling, native 4D frame scrubbing, true 3D rendering, and
-optional nltools-atlas overlays (colored regions / outlines / hover labels).
+optional nltools-atlas overlays (colored regions / outlines / region legend).
 
 The widget drives the `@niivue/niivue` JavaScript library directly through
 anywidget's standard model API (see ``viewer.js``), so it renders identically
