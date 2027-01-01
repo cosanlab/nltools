@@ -46,7 +46,7 @@ _VIEWER_JS = pathlib.Path(__file__).parent / "viewer.js"
 # Colormaps
 # --------------------------------------------------------------------------- #
 
-# niivue's builtin colormap names (@niivue/niivue 0.69). Hardcoded rather than
+# niivue's builtin colormap names (@niivue/niivue 1.0). Hardcoded rather than
 # read from a Python package's statics because the JS engine now comes straight
 # from a CDN — there is no local niivue install to introspect. Stable across
 # niivue releases; extend if niivue adds builtins we want to expose by name.
@@ -257,7 +257,7 @@ def _atlas_to_label_lut(atlas: _Atlas) -> dict:
 
     Returns:
         dict: Keys ``"R"``, ``"G"``, ``"B"``, ``"A"``, ``"labels"``, suitable for
-            niivue's ``setColormapLabel``.
+            niivue's ``addColormap``.
 
     Raises:
         ValueError: If ``atlas`` is probabilistic (4D) — threshold it to a
@@ -667,7 +667,7 @@ class _NiivueViewer(anywidget.AnyWidget):
     slider_bounds = traitlets.Dict().tag(sync=True)
     height = traitlets.Int(600).tag(sync=True)
 
-    # Extra niivue ConfigOptions forwarded verbatim to ``new Niivue(opts)``.
+    # Extra NiiVueOptions forwarded verbatim to ``new NiiVue(opts)``.
     niivue_opts = traitlets.Dict().tag(sync=True)
 
 
@@ -709,7 +709,7 @@ def _build_viewer(
             stat map carries a colorbar; the background and atlas overlays are
             suppressed by the frontend.
         controls: Render the in-widget threshold slider (default ``True``).
-        niivue_opts: Extra kwargs forwarded verbatim to ``new Niivue(opts)``.
+        niivue_opts: Extra kwargs forwarded verbatim to ``new NiiVue(opts)``.
             A ``height`` key overrides the 600px ortho and 400px single-view
             defaults; an ``is_colorbar`` key overrides ``colorbar``.
 

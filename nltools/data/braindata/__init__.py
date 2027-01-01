@@ -1410,7 +1410,7 @@ class BrainData:
             save=save,
         )
 
-    def iplot(  # nosemgrep: kwargs-internal-forwarding  # forwards to new Niivue(opts)
+    def iplot(  # nosemgrep: kwargs-internal-forwarding  # forwards to new NiiVue(opts)
         self,
         *,
         view: str = "ortho",
@@ -1432,8 +1432,8 @@ class BrainData:
 
         Renders inline in a live kernel (Jupyter, marimo) with
         live windowing (right-drag to set the threshold/contrast), slice
-        scrolling, native 4D frame scrubbing, true 3D rendering, a stat-map
-        colorbar, and optional nltools-atlas overlays. Static-built docs (plain
+        scrolling, 4D frame scrubbing (left / right arrow keys with the pointer
+        over the viewer), true 3D rendering, a stat-map colorbar, and optional nltools-atlas overlays. Static-built docs (plain
         Markdown) are not interactive; use `plot` there.
 
         Returns a `_NiivueViewer` widget. By default (``controls=True``) it
@@ -1499,8 +1499,9 @@ class BrainData:
                 (default ``True``). ``False`` hides it; the viewer still
                 supports niivue's right-drag windowing. No extra dependency
                 either way — the slider is native to the widget frontend.
-            **kwargs (dict): Passed as niivue options. ``height`` configures
-                the canvas and ``is_colorbar`` overrides ``colorbar``.
+            **kwargs (dict): Passed as niivue 1.0 options, by their JavaScript
+                names (e.g. ``isRadiological=True``). ``height`` configures the
+                canvas and ``is_colorbar`` overrides ``colorbar``.
 
         Returns:
             _NiivueViewer: An `anywidget.AnyWidget` whose threshold window is

@@ -5,22 +5,21 @@
 //
 // niivue itself is pulled from a CDN as an ES module. `_esm` is an ES module, so
 // a top-level `import` is resolved by the browser at render time. The pin keeps
-// the API stable.
-import {
-  Niivue,
-  NVImage,
+// the API stable; the `standalone` build bundles niivue's own dependencies, so
+// the pin covers those too.
+import NiiVue, {
   SLICE_TYPE,
-} from "https://esm.sh/@niivue/niivue@0.69.0";
+} from "https://cdn.jsdelivr.net/npm/@niivue/niivue@1.0.0-rc.377/dist/standalone/niivue.webgl2.js";
 
-// A traitlets `Bytes` trait arrives in JS as a DataView over a shared buffer.
-// niivue wants a standalone ArrayBuffer, so slice out exactly this view's
-// window. Empty bytes (an absent optional volume) yield `null`.
-function bytesToArrayBuffer(dv) {
+// A traitlets `Bytes` trait arrives in JS as a DataView. niivue loads a File,
+// whose extension selects the reader. Empty bytes (an absent optional volume)
+// yield `null`.
+function bytesToFile(dv, name) {
   if (!dv || dv.byteLength === 0) return null;
-  return dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength);
+  return new File([dv], `${name}.nii.gz`);
 }
 
-// NVImage.new treats NaN cal_min/cal_max as "auto" (percentile-derived). A null
+// niivue treats a NaN calMin/calMax as "auto" (percentile-derived). A null
 // trait (window left on auto) maps to NaN; a number passes through.
 function orNaN(x) {
   return x === null || x === undefined ? NaN : x;
@@ -110,8 +109,8 @@ export default {
     el.appendChild(canvasWrap);
 
     // --- niivue instance --------------------------------------------------- //
-    const nv = new Niivue({
-      isColorbar: model.get("colorbar"),
+    const nv = new NiiVue({
+      isColorbarVisible: model.get("colorbar"),
       ...(model.get("niivue_opts") || {}),
     });
     await nv.attachToCanvas(canvas);
@@ -123,58 +122,73 @@ export default {
     // Build the volume stack [background?, statmap, atlas?] from the byte
     // traits + display params. Rebuilt whenever any volume's bytes change.
     async function loadStack() {
-      while (nv.volumes.length) nv.removeVolumeByIndex(0);
-      statmapIdx = -1;
+      const p = model.get("statmap") || {};
+      const opacity = p.opacity ?? 1.0;
+      const stack = [];
 
-      const bg = bytesToArrayBuffer(model.get("bg_bytes"));
-      if (bg) {
-        const bgVol = await NVImage.new(bg, "background.nii.gz", "gray");
-        bgVol.colorbarVisible = false;
-        nv.addVolume(bgVol);
+      const bg = bytesToFile(model.get("bg_bytes"), "background");
+      const stat = bytesToFile(model.get("statmap_bytes"), p.name || "statmap");
+      if (bg) stack.push({ url: bg, colormap: "gray", isColorbarVisible: false });
+      // niivue draws its first volume opaque, painting voxels below the floor
+      // in the lowest color. Without a background, put the stat map over its
+      // own grid, windowed to black.
+      else if (stat) {
+        stack.push({
+          url: stat,
+          name: "blank.nii.gz",
+          limitFrames4D: 1,
+          colormap: "gray",
+          calMin: 1e37,
+          calMax: 2e37,
+          isColorbarVisible: false,
+        });
       }
 
-      const stat = bytesToArrayBuffer(model.get("statmap_bytes"));
+      const statIdx = stat ? stack.length : -1;
       if (stat) {
-        const p = model.get("statmap") || {};
-        const vol = await NVImage.new(
-          stat,
-          (p.name || "statmap") + ".nii.gz",
-          p.colormap || "warm",
-          p.opacity ?? 1.0,
-          null,
-          orNaN(model.get("cal_min")),
-          orNaN(model.get("cal_max")),
-        );
-        if (Number.isFinite(vol.cal_min)) vol.cal_min = clampFloor(vol.cal_min);
-        if (p.colormap_negative) vol.colormapNegative = p.colormap_negative;
-        vol.cal_minNeg = orNaN(model.get("cal_min_neg"));
-        vol.cal_maxNeg = orNaN(model.get("cal_max_neg"));
-        vol.colorbarVisible = true;
-        statmapIdx = nv.volumes.length;
-        nv.addVolume(vol);
+        stack.push({
+          url: stat,
+          colormap: p.colormap || "warm",
+          colormapNegative: p.colormap_negative || "",
+          opacity,
+          calMin: orNaN(model.get("cal_min")),
+          calMax: orNaN(model.get("cal_max")),
+          calMinNeg: orNaN(model.get("cal_min_neg")),
+          calMaxNeg: orNaN(model.get("cal_max_neg")),
+          // On a shared grid niivue blends colors, not values, which would rim
+          // negative blobs with the positive colormap.
+          isNearestInterpolation: bg ? undefined : true,
+          isColorbarVisible: true,
+        });
       }
 
-      const atlas = bytesToArrayBuffer(model.get("atlas_bytes"));
+      const atlasName = model.get("atlas_name") || "atlas";
+      const atlas = bytesToFile(model.get("atlas_bytes"), atlasName);
       if (atlas) {
-        const p = model.get("statmap") || {};
-        const vol = await NVImage.new(
-          atlas,
-          (model.get("atlas_name") || "atlas") + ".nii.gz",
-          "",
-          p.opacity ?? 1.0,
-        );
         const lut = model.get("atlas_lut");
-        if (lut && lut.labels) vol.setColormapLabel(lut);
-        vol.colorbarVisible = false;
-        nv.addVolume(vol);
+        stack.push({
+          url: atlas,
+          // Colormaps are registered by name; the prefix keeps an atlas from
+          // replacing a builtin such as "freesurfer".
+          colormap: lut && lut.labels
+            ? nv.addColormap(`atlas_${atlasName}`, lut)
+            : "gray",
+          opacity,
+          atlasOutline: model.get("atlas_outline") || 0,
+          isColorbarVisible: false,
+        });
       }
 
-      nv.opts.atlasOutline = model.get("atlas_outline") || 0;
-      nv.updateGLVolume();
+      await nv.loadVolumes(stack);
+      statmapIdx = statIdx;
+      const vol = nv.volumes[statmapIdx];
+      if (vol && vol.calMin < floorEps) {
+        await nv.setVolume(statmapIdx, { calMin: clampFloor(vol.calMin) });
+      }
     }
 
     await loadStack();
-    nv.setSliceType(SLICE_TYPE[model.get("slice_type")] ?? SLICE_TYPE.MULTIPLANAR);
+    nv.sliceType = SLICE_TYPE[model.get("slice_type")] ?? SLICE_TYPE.MULTIPLANAR;
 
     // --- threshold controls -> niivue + Python ---------------------------- //
     // Applies the clamped window to niivue and returns it, so the callers that
@@ -187,19 +201,16 @@ export default {
       // Both edges are magnitudes: the floor stays above zero and the ceiling
       // stays above the floor.
       const lo = isNumber(loRaw) ? clampFloor(loRaw) : null;
-      const floor = lo === null ? vol.cal_min : lo;
+      const floor = lo === null ? vol.calMin : lo;
       const hi = isNumber(hiRaw)
         ? Math.max(Math.abs(hiRaw), floor + floorEps)
         : null;
-      if (lo !== null) vol.cal_min = lo;
-      if (hi !== null) vol.cal_max = hi;
-      if (model.get("mirror_negative")) {
-        if (hi !== null) vol.cal_minNeg = -hi;
-        if (lo !== null) vol.cal_maxNeg = -lo;
-      } else if (lo !== null) {
-        vol.cal_maxNeg = -lo;
-      }
-      nv.updateGLVolume();
+      const update = {};
+      if (lo !== null) update.calMin = lo;
+      if (hi !== null) update.calMax = hi;
+      if (hi !== null && model.get("mirror_negative")) update.calMinNeg = -hi;
+      if (lo !== null) update.calMaxNeg = -lo;
+      nv.setVolume(statmapIdx, update);
       return { lo, hi };
     }
 
@@ -226,6 +237,25 @@ export default {
       });
     }
 
+    // Arrow keys step the stat map's 4D frames while the pointer is over the
+    // canvas. niivue's own hotkey steps the first volume: the background.
+    let isPointerOver = false;
+    canvas.addEventListener("pointerenter", () => { isPointerOver = true; });
+    canvas.addEventListener("pointerleave", () => { isPointerOver = false; });
+    function onKeydown(e) {
+      const delta = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      const vol = nv.volumes[statmapIdx];
+      const target = e.composedPath()[0];
+      if (
+        !delta || !(vol?.nFrame4D > 1) || !isPointerOver ||
+        e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+        target.isContentEditable || target.matches?.("input, textarea, select")
+      ) return;
+      e.preventDefault();
+      nv.setFrame4D(vol.id, vol.frame4D + delta);
+    }
+    window.addEventListener("keydown", onKeydown);
+
     // --- Python -> JS reactivity ------------------------------------------ //
     const onBytes = () => loadStack();
     model.on("change:statmap_bytes", onBytes);
@@ -242,21 +272,21 @@ export default {
       if (ceilValue) ceilValue.textContent = formatValue(ceilInput.value);
       applyWindow();
     });
-    model.on("change:slice_type", () =>
-      nv.setSliceType(SLICE_TYPE[model.get("slice_type")] ?? SLICE_TYPE.MULTIPLANAR),
-    );
+    model.on("change:slice_type", () => {
+      nv.sliceType = SLICE_TYPE[model.get("slice_type")] ?? SLICE_TYPE.MULTIPLANAR;
+    });
     model.on("change:colorbar", () => {
-      nv.opts.isColorbar = model.get("colorbar");
-      nv.drawScene();
+      nv.isColorbarVisible = model.get("colorbar");
     });
-    model.on("change:atlas_outline", () => {
-      nv.opts.atlasOutline = model.get("atlas_outline") || 0;
-      nv.drawScene();
-    });
+    model.on("change:atlas_outline", () =>
+      nv.setAtlasOutline(model.get("atlas_outline") || 0),
+    );
 
-    // niivue has no destroy(); drop the WebGL context on teardown / re-render
-    // so repeated cell runs don't leak GL contexts (browsers cap them).
+    // destroy() frees niivue's resources but not the WebGL context; drop that
+    // too so repeated cell runs don't leak contexts (browsers cap them).
     return () => {
+      window.removeEventListener("keydown", onKeydown);
+      nv.destroy();
       canvas
         .getContext("webgl2")
         ?.getExtension("WEBGL_lose_context")
