@@ -3,13 +3,22 @@
 // (the contrast with ipyniivue, see cosanlab/nltools#455), so the widget works
 // identically in Jupyter and `marimo edit`.
 //
-// niivue itself is pulled from a CDN as an ES module. `_esm` is an ES module, so
-// a top-level `import` is resolved by the browser at render time. The pin keeps
-// the API stable; the `standalone` build bundles niivue's own dependencies, so
-// the pin covers those too.
-import NiiVue, {
-  SLICE_TYPE,
-} from "https://cdn.jsdelivr.net/npm/@niivue/niivue@1.0.0-rc.377/dist/standalone/niivue.webgl2.js";
+// niivue itself is pulled from a CDN at render time. The pin keeps the API
+// stable; the single-file build bundles niivue's own dependencies, so the pin
+// covers those too. It is a classic script that sets a `niivue` global, so it is
+// loaded with a script tag. The shared promise loads it once per page, and keeps
+// our version if something else replaces that global.
+const NIIVUE_URL =
+  "https://cdn.jsdelivr.net/npm/@niivue/niivue@1.0.0-rc.377/dist/standalone/niivue.webgl2.iife.js";
+
+globalThis.__nltoolsNiivue ??= new Promise((resolve, reject) => {
+  const script = document.createElement("script");
+  script.src = NIIVUE_URL;
+  script.onload = () => resolve(globalThis.niivue);
+  script.onerror = () => reject(new Error(`Could not load ${NIIVUE_URL}`));
+  document.head.append(script);
+});
+const { default: NiiVue, SLICE_TYPE } = await globalThis.__nltoolsNiivue;
 
 // A traitlets `Bytes` trait arrives in JS as a DataView. niivue loads a File,
 // whose extension selects the reader. Empty bytes (an absent optional volume)
