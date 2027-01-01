@@ -20,6 +20,10 @@ globalThis.__nltoolsNiivue ??= new Promise((resolve, reject) => {
 });
 const { default: NiiVue, SLICE_TYPE } = await globalThis.__nltoolsNiivue;
 
+// A window no voxel reaches, so the volume draws black.
+const BLANK_NAME = "blank.nii.gz";
+const BLANK_WINDOW = { calMin: 1e37, calMax: 2e37 };
+
 // A traitlets `Bytes` trait arrives in JS as a DataView. niivue loads a File,
 // whose extension selects the reader. Empty bytes (an absent optional volume)
 // yield `null`.
@@ -144,11 +148,10 @@ export default {
       else if (stat) {
         stack.push({
           url: stat,
-          name: "blank.nii.gz",
+          name: BLANK_NAME,
           limitFrames4D: 1,
           colormap: "gray",
-          calMin: 1e37,
-          calMax: 2e37,
+          ...BLANK_WINDOW,
           isColorbarVisible: false,
         });
       }
@@ -248,6 +251,7 @@ export default {
 
     // Arrow keys step the stat map's 4D frames while the pointer is over the
     // canvas. niivue's own hotkey steps the first volume: the background.
+    // Capturing beats JupyterLab, which binds these keys to its headings.
     let isPointerOver = false;
     canvas.addEventListener("pointerenter", () => { isPointerOver = true; });
     canvas.addEventListener("pointerleave", () => { isPointerOver = false; });
@@ -261,9 +265,10 @@ export default {
         target.isContentEditable || target.matches?.("input, textarea, select")
       ) return;
       e.preventDefault();
+      e.stopPropagation();
       nv.setFrame4D(vol.id, vol.frame4D + delta);
     }
-    window.addEventListener("keydown", onKeydown);
+    window.addEventListener("keydown", onKeydown, true);
 
     // --- Python -> JS reactivity ------------------------------------------ //
     const onBytes = () => loadStack();
@@ -271,16 +276,38 @@ export default {
     model.on("change:bg_bytes", onBytes);
     model.on("change:atlas_bytes", onBytes);
 
-    model.on("change:cal_min", () => {
+    function onCalMin() {
       if (floorInput) floorInput.value = model.get("cal_min") ?? floorInput.value;
       if (floorValue) floorValue.textContent = formatValue(floorInput.value);
       applyWindow();
-    });
-    model.on("change:cal_max", () => {
+    }
+    function onCalMax() {
       if (ceilInput) ceilInput.value = model.get("cal_max") ?? ceilInput.value;
       if (ceilValue) ceilValue.textContent = formatValue(ceilInput.value);
       applyWindow();
+    }
+    model.on("change:cal_min", onCalMin);
+    model.on("change:cal_max", onCalMax);
+
+    // A right-drag windows the first volume. When that is the blank one, pass
+    // the window on to the stat map, which has the same voxels.
+    nv.addEventListener("volumeUpdated", ({ detail }) => {
+      const { calMin, calMax } = detail.changes;
+      if (
+        detail.volumeIndex !== 0 || detail.volume.name !== BLANK_NAME ||
+        calMin === undefined || calMin === BLANK_WINDOW.calMin
+      ) return;
+      nv.setVolume(0, BLANK_WINDOW);
+      const [lo, hi] = [Math.abs(calMin), Math.abs(calMax)].sort((a, b) => a - b);
+      model.set("cal_min", clampFloor(calMin * calMax > 0 ? lo : 0));
+      model.set("cal_max", hi);
+      onCalMin();
+      onCalMax();
+      model.save_changes();
     });
+    // Keep JupyterLab's cell menu from opening over a right-drag.
+    canvas.addEventListener("contextmenu", (e) => e.stopPropagation());
+
     model.on("change:slice_type", () => {
       nv.sliceType = SLICE_TYPE[model.get("slice_type")] ?? SLICE_TYPE.MULTIPLANAR;
     });
@@ -294,7 +321,7 @@ export default {
     // destroy() frees niivue's resources but not the WebGL context; drop that
     // too so repeated cell runs don't leak contexts (browsers cap them).
     return () => {
-      window.removeEventListener("keydown", onKeydown);
+      window.removeEventListener("keydown", onKeydown, true);
       nv.destroy();
       canvas
         .getContext("webgl2")

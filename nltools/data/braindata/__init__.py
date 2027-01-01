@@ -1431,9 +1431,11 @@ class BrainData:
         """Interactive WebGL brain viewer powered by niivue.
 
         Renders inline in a live kernel (Jupyter, marimo) with
-        live windowing (right-drag to set the threshold/contrast), slice
-        scrolling, 4D frame scrubbing (left / right arrow keys with the pointer
-        over the viewer), true 3D rendering, a stat-map colorbar, and optional nltools-atlas overlays. Static-built docs (plain
+        live windowing (right-drag a box to set the background's contrast or,
+        without a background, the stat map's window), slice scrolling, 4D frame
+        scrubbing (left / right arrow keys with the pointer over the viewer),
+        true 3D rendering, a stat-map colorbar, and optional nltools-atlas
+        overlays. Static-built docs (plain
         Markdown) are not interactive; use `plot` there.
 
         Returns a `_NiivueViewer` widget. By default (``controls=True``) it
